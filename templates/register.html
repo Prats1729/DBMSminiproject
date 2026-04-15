@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Create Account – ShopZone{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+    <div class="auth-card" id="register-card">
+        <div class="auth-logo">
+            <span class="logo-icon">&#9733;</span>
+            <span class="logo-text">Shop<span class="logo-accent">Zone</span></span>
+        </div>
+        <h1>Create Account</h1>
+        <form id="register-form" novalidate>
+            <div class="form-group">
+                <label for="reg-name">Full Name</label>
+                <input type="text" id="reg-name" class="form-input" placeholder="John Doe" required>
+                <span class="form-error" id="reg-name-error"></span>
+            </div>
+            <div class="form-group">
+                <label for="reg-email">Email</label>
+                <input type="email" id="reg-email" class="form-input" placeholder="you@example.com" required>
+                <span class="form-error" id="reg-email-error"></span>
+            </div>
+            <div class="form-group">
+                <label for="reg-password">Password</label>
+                <input type="password" id="reg-password" class="form-input" placeholder="At least 4 characters" required>
+                <span class="form-error" id="reg-password-error"></span>
+            </div>
+            <div class="form-group">
+                <label for="reg-confirm">Confirm Password</label>
+                <input type="password" id="reg-confirm" class="form-input" placeholder="Re-enter password" required>
+                <span class="form-error" id="reg-confirm-error"></span>
+            </div>
+            <div class="form-group">
+                <label for="reg-address">Address <span class="optional">(optional)</span></label>
+                <input type="text" id="reg-address" class="form-input" placeholder="123 Main St, City">
+            </div>
+            <div class="form-group">
+                <label for="reg-phone">Phone <span class="optional">(optional)</span></label>
+                <input type="tel" id="reg-phone" class="form-input" placeholder="9876543210">
+                <span class="form-error" id="reg-phone-error"></span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full" id="reg-submit">Create your ShopZone account</button>
+        </form>
+        <div class="auth-divider"><span>Already have an account?</span></div>
+        <a href="/login" class="btn btn-outline btn-full">Sign In</a>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearErrors();
+
+    const name     = document.getElementById('reg-name').value.trim();
+    const email    = document.getElementById('reg-email').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const confirm  = document.getElementById('reg-confirm').value;
+    const address  = document.getElementById('reg-address').value.trim();
+    const phone    = document.getElementById('reg-phone').value.trim();
+    let valid = true;
+
+    if (!name) { showFieldError('reg-name', 'Name is required.'); valid = false; }
+    if (!email) { showFieldError('reg-email', 'Email is required.'); valid = false; }
+    else if (!email.includes('@')) { showFieldError('reg-email', 'Enter a valid email.'); valid = false; }
+    if (!password) { showFieldError('reg-password', 'Password is required.'); valid = false; }
+    else if (password.length < 4) { showFieldError('reg-password', 'At least 4 characters.'); valid = false; }
+    if (password !== confirm) { showFieldError('reg-confirm', 'Passwords do not match.'); valid = false; }
+    if (phone && !/^\d{7,15}$/.test(phone)) { showFieldError('reg-phone', 'Enter a valid phone number.'); valid = false; }
+    if (!valid) return;
+
+    const btn = document.getElementById('reg-submit');
+    btn.disabled = true;
+    btn.textContent = 'Creating account...';
+
+    try {
+        const res = await fetch('/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, email, password, address, phone })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            showToast(data.message, 'success');
+            setTimeout(() => window.location.href = '/login', 1200);
+        } else {
+            showToast(data.error, 'error');
+        }
+    } catch (err) {
+        showToast('Network error. Please try again.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create your ShopZone account';
+    }
+});
+
+function showFieldError(inputId, msg) {
+    document.getElementById(inputId + '-error').textContent = msg;
+    document.getElementById(inputId).classList.add('input-error');
+}
+function clearErrors() {
+    document.querySelectorAll('.form-error').forEach(el => el.textContent = '');
+    document.querySelectorAll('.input-error').forEach(el => el.classList.remove('input-error'));
+}
+</script>
+{% endblock %}

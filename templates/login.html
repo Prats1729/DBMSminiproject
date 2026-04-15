@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Sign In – ShopZone{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+    <div class="auth-card" id="login-card">
+        <div class="auth-logo">
+            <span class="logo-icon">&#9733;</span>
+            <span class="logo-text">Shop<span class="logo-accent">Zone</span></span>
+        </div>
+        <h1>Sign In</h1>
+        <form id="login-form" novalidate>
+            <div class="form-group">
+                <label for="login-role">Sign in as</label>
+                <select id="login-role" class="form-input">
+                    <option value="customer">🛒 Customer</option>
+                    <option value="seller">🏪 Seller</option>
+                    <option value="admin">🔑 Admin</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="login-email" id="login-email-label">Email</label>
+                <input type="text" id="login-email" class="form-input" placeholder="you@example.com" required>
+                <span class="form-error" id="login-email-error"></span>
+            </div>
+            <div class="form-group">
+                <label for="login-password">Password</label>
+                <input type="password" id="login-password" class="form-input" placeholder="Enter your password" required>
+                <span class="form-error" id="login-password-error"></span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full" id="login-submit">Sign In</button>
+        </form>
+        <div class="auth-divider"><span>New to ShopZone?</span></div>
+        <a href="/register" class="btn btn-outline btn-full">Create your ShopZone account</a>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Dynamically change labels based on role selection
+document.getElementById('login-role').addEventListener('change', function() {
+    const label = document.getElementById('login-email-label');
+    const input = document.getElementById('login-email');
+    if (this.value === 'admin') {
+        label.textContent = 'Admin ID';
+        input.placeholder = 'e.g. 1';
+        input.type = 'text';
+    } else if (this.value === 'seller') {
+        label.textContent = 'Email';
+        input.placeholder = 'seller@example.com';
+        input.type = 'email';
+    } else {
+        label.textContent = 'Email';
+        input.placeholder = 'you@example.com';
+        input.type = 'email';
+    }
+});
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearErrors();
+
+    const role = document.getElementById('login-role').value;
+    const email = document.getElementById('login-email').value.trim();
+    const password = document.getElementById('login-password').value;
+    let valid = true;
+
+    if (!email) {
+        showFieldError('login-email', role === 'admin' ? 'Admin ID is required.' : 'Email is required.');
+        valid = false;
+    } else if (role !== 'admin' && !email.includes('@')) {
+        showFieldError('login-email', 'Enter a valid email address.');
+        valid = false;
+    }
+    if (!password) {
+        showFieldError('login-password', 'Password is required.');
+        valid = false;
+    }
+    if (!valid) return;
+
+    const btn = document.getElementById('login-submit');
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+
+    try {
+        const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password, role })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            showToast(data.message, 'success');
+            if (data.role === 'admin' || data.role === 'seller') {
+                setTimeout(() => window.location.href = '/admin', 800);
+            } else {
+                setTimeout(() => window.location.href = '/', 800);
+            }
+        } else {
+            showToast(data.error, 'error');
+        }
+    } catch (err) {
+        showToast('Network error. Please try again.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+    }
+});
+
+function showFieldError(inputId, msg) {
+    document.getElementById(inputId + '-error').textContent = msg;
+    document.getElementById(inputId).classList.add('input-error');
+}
+function clearErrors() {
+    document.querySelectorAll('.form-error').forEach(el => el.textContent = '');
+    document.querySelectorAll('.input-error').forEach(el => el.classList.remove('input-error'));
+}
+</script>
+{% endblock %}

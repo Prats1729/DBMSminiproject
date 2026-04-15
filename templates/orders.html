@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Your Orders – ShopZone{% endblock %}
+
+{% block content %}
+<div class="container page-container">
+    <div class="page-header">
+        <h1>Your Orders</h1>
+    </div>
+
+    <div id="orders-container">
+        <div class="loading-spinner" id="orders-spinner">
+            <div class="spinner"></div>
+            <p>Loading your orders...</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', loadOrders);
+
+async function loadOrders() {
+    const container = document.getElementById('orders-container');
+
+    try {
+        const res = await fetch('/api/orders');
+        const data = await res.json();
+
+        if (data.error) {
+            showToast(data.error, 'error');
+            return;
+        }
+
+        if (!data.orders || data.orders.length === 0) {
+            container.innerHTML = `
+            <div class="empty-state">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.5"><rect x="2" y="3" width="20" height="18" rx="2"/><line x1="2" y1="9" x2="22" y2="9"/></svg>
+                <h3>No orders yet</h3>
+                <p>Start shopping to see your orders here.</p>
+                <a href="/" class="btn btn-primary">Browse Products</a>
+            </div>`;
+            return;
+        }
+
+        let html = '';
+        data.orders.forEach(order => {
+            const statusClass = order.order_status === 'Completed' ? 'status-completed'
+                : order.order_status === 'Pending' ? 'status-pending' : 'status-default';
+
+            let itemsHtml = '';
+            order.items.forEach(item => {
+                itemsHtml += `
+                <div class="order-item-row">
+                    <span class="order-item-name">${escapeHtml(item.name)}</span>
+                    <span class="order-item-qty">×${item.quantity}</span>
+                    <span class="order-item-price">$${item.subtotal.toFixed(2)}</span>
+                </div>`;
+            });
+
+            html += `
+            <div class="order-card" id="order-${order.order_id}">
+                <div class="order-card-header">
+                    <div class="order-meta">
+                        <div class="order-meta-item">
+                            <span class="meta-label">ORDER PLACED</span>
+                            <span class="meta-value">${order.order_date}</span>
+                        </div>
+                        <div class="order-meta-item">
+                            <span class="meta-label">TOTAL</span>
+                            <span class="meta-value">$${order.total.toFixed(2)}</span>
+                        </div>
+                        <div class="order-meta-item">
+                            <span class="meta-label">ORDER #</span>
+                            <span class="meta-value">${order.order_id}</span>
+                        </div>
+                    </div>
+                    <span class="order-status ${statusClass}">${order.order_status}</span>
+                </div>
+                <div class="order-card-body">
+                    ${itemsHtml}
+                </div>
+            </div>`;
+        });
+
+        container.innerHTML = html;
+    } catch (err) {
+        container.innerHTML = '<p class="error-text">Failed to load orders.</p>';
+        showToast('Failed to load orders.', 'error');
+    }
+}
+</script>
+{% endblock %}

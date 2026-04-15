@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block title %}ShopZone – Discover Great Deals{% endblock %}
+
+{% block content %}
+<!-- Hero Banner -->
+<section class="hero" id="hero-banner">
+    <div class="hero-content">
+        <h1>Discover <span class="hero-accent">Amazing</span> Deals</h1>
+        <p>Shop electronics, fashion, home goods and more — all at unbeatable prices.</p>
+        <button class="btn btn-hero" onclick="document.getElementById('product-grid').scrollIntoView({behavior:'smooth'})">
+            Shop Now
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        </button>
+    </div>
+</section>
+
+<!-- Filters & Sort Bar -->
+<section class="filter-bar" id="filter-bar">
+    <div class="container">
+        <div class="filter-row">
+            <div class="filter-group">
+                <label for="filter-seller">Seller:</label>
+                <select id="filter-seller" class="filter-select">
+                    <option value="">All Sellers</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label for="filter-sort">Sort by:</label>
+                <select id="filter-sort" class="filter-select">
+                    <option value="name">Name (A–Z)</option>
+                    <option value="price_asc">Price: Low → High</option>
+                    <option value="price_desc">Price: High → Low</option>
+                    <option value="rating">Top Rated</option>
+                </select>
+            </div>
+            <div class="results-count" id="results-count"></div>
+        </div>
+    </div>
+</section>
+
+<!-- Product Grid -->
+<section class="container" id="products-section">
+    <div class="product-grid" id="product-grid">
+        <!-- Populated by JS -->
+    </div>
+    <div class="loading-spinner" id="loading-spinner" style="display:none;">
+        <div class="spinner"></div>
+        <p>Loading products...</p>
+    </div>
+    <!-- Pagination -->
+    <div class="pagination" id="pagination"></div>
+</section>
+
+<!-- Product Quick-View Modal -->
+<div class="modal-overlay" id="product-modal" style="display:none;">
+    <div class="modal">
+        <button class="modal-close" id="modal-close">&times;</button>
+        <div class="modal-body" id="modal-body">
+            <!-- Populated by JS -->
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    loadProducts();
+    loadSellers();
+
+    document.getElementById('filter-seller').addEventListener('change', () => loadProducts(1));
+    document.getElementById('filter-sort').addEventListener('change', () => loadProducts(1));
+
+    // Close modal
+    document.getElementById('modal-close').addEventListener('click', closeModal);
+    document.getElementById('product-modal').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeModal();
+    });
+});
+
+let currentPage = 1;
+
+async function loadProducts(page = 1) {
+    currentPage = page;
+    const spinner = document.getElementById('loading-spinner');
+    const grid = document.getElementById('product-grid');
+    spinner.style.display = 'flex';
+    grid.innerHTML = '';
+
+    const q = document.getElementById('search-input').value;
+    const seller = document.getElementById('filter-seller').value;
+    const sort = document.getElementById('filter-sort').value;
+
+    const params = new URLSearchParams({ page, per_page: 12, sort });
+    if (q) params.set('q', q);
+    if (seller) params.set('seller_id', seller);
+
+    try {
+        const res = await fetch(`/api/products?${params}`);
+        const data = await res.json();
+        spinner.style.display = 'none';
+
+        if (data.error) {
+            showToast(data.error, 'error');
+            return;
+        }
+
+        document.getElementById('results-count').textContent =
+            `${data.total} product${data.total !== 1 ? 's' : ''} found`;
+
+        if (data.products.length === 0) {
+            grid.innerHTML = `<div class="empty-state">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <h3>No products found</h3>
+                <p>Try adjusting your search or filters.</p>
+            </div>`;
+            return;
+        }
+
+        data.products.forEach(p => {
+            grid.innerHTML += productCard(p);
+        });
+
+        renderPagination(data.page, data.pages, data.total);
+
+        // Attach event listeners for add-to-cart buttons
+        grid.querySelectorAll('.add-cart-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                addToCart(parseInt(btn.dataset.id));
+            });
+        });
+
+        // Attach event listeners for cards (quick view)
+        grid.querySelectorAll('.product-card').forEach(card => {
+            card.addEventListener('click', () => openModal(parseInt(card.dataset.id)));
+        });
+
+    } catch (err) {
+        spinner.style.display = 'none';
+        showToast('Failed to load products.', 'error');
+    }
+}
+
+function productCard(p) {
+    const stars = renderStars(p.rating);
+    const inStock = p.stock_quantity > 0;
+    const stockClass = p.stock_quantity <= 5 ? 'low-stock' : (inStock ? 'in-stock' : 'out-of-stock');
+    const stockText = p.stock_quantity <= 0 ? 'Out of Stock'
+        : p.stock_quantity <= 5 ? `Only ${p.stock_quantity} left!`
+        : 'In Stock';
+
+    return `
+    <div class="product-card" data-id="${p.product_id}" id="product-card-${p.product_id}">
+        <div class="product-img">
+            <div class="product-img-placeholder">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+        </div>
+        <div class="product-info">
+            <h3 class="product-name">${escapeHtml(p.name)}</h3>
+            <div class="product-rating">${stars} <span class="rating-num">${p.rating.toFixed(1)}</span></div>
+            <div class="product-price">$${p.price.toFixed(2)}</div>
+            <div class="stock-badge ${stockClass}">${stockText}</div>
+            <button class="btn btn-add-cart add-cart-btn" data-id="${p.product_id}" ${!inStock ? 'disabled' : ''}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+                Add to Cart
+            </button>
+        </div>
+    </div>`;
+}
+
+function renderPagination(current, total, totalItems) {
+    const container = document.getElementById('pagination');
+    if (total <= 1) { container.innerHTML = ''; return; }
+    let html = '';
+    if (current > 1) html += `<button class="page-btn" onclick="loadProducts(${current-1})">&laquo; Prev</button>`;
+    for (let i = 1; i <= total; i++) {
+        html += `<button class="page-btn ${i===current?'active':''}" onclick="loadProducts(${i})">${i}</button>`;
+    }
+    if (current < total) html += `<button class="page-btn" onclick="loadProducts(${current+1})">Next &raquo;</button>`;
+    container.innerHTML = html;
+}
+
+async function loadSellers() {
+    try {
+        const res = await fetch('/api/sellers');
+        const data = await res.json();
+        const sel = document.getElementById('filter-seller');
+        const cat = document.getElementById('search-category');
+        data.sellers.forEach(s => {
+            const label = s.email.split('@')[0];
+            sel.innerHTML += `<option value="${s.seller_id}">${label}</option>`;
+            cat.innerHTML += `<option value="${s.seller_id}">${label}</option>`;
+        });
+    } catch(e) {}
+}
+
+async function openModal(productId) {
+    const modal = document.getElementById('product-modal');
+    const body = document.getElementById('modal-body');
+    body.innerHTML = '<div class="spinner"></div>';
+    modal.style.display = 'flex';
+
+    try {
+        const res = await fetch(`/api/products/${productId}`);
+        const p = await res.json();
+        if (p.error) { showToast(p.error, 'error'); closeModal(); return; }
+
+        const stars = renderStars(p.rating);
+        const inStock = p.stock_quantity > 0;
+        body.innerHTML = `
+        <div class="modal-product">
+            <div class="modal-img">
+                <div class="product-img-placeholder large">
+                    <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                </div>
+            </div>
+            <div class="modal-details">
+                <h2>${escapeHtml(p.name)}</h2>
+                <div class="product-rating">${stars} <span class="rating-num">${p.rating.toFixed(1)} / 5.0</span></div>
+                <div class="modal-price">$${p.price.toFixed(2)}</div>
+                <p class="modal-desc">${escapeHtml(p.description || '')}</p>
+                <div class="modal-meta">
+                    <span class="stock-badge ${p.stock_quantity <= 0 ? 'out-of-stock' : p.stock_quantity <= 5 ? 'low-stock' : 'in-stock'}">
+                        ${p.stock_quantity <= 0 ? 'Out of Stock' : p.stock_quantity <= 5 ? 'Only '+p.stock_quantity+' left!' : p.stock_quantity+' in stock'}
+                    </span>
+                    <span class="seller-tag">Sold by: ${p.seller_email || 'Unknown'}</span>
+                </div>
+                <div class="modal-actions">
+                    <div class="qty-control">
+                        <label for="modal-qty">Qty:</label>
+                        <input type="number" id="modal-qty" value="1" min="1" max="${p.stock_quantity}" class="qty-input">
+                    </div>
+                    <button class="btn btn-primary btn-lg" id="modal-add-cart" ${!inStock ? 'disabled' : ''}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+                        Add to Cart
+                    </button>
+                </div>
+            </div>
+        </div>`;
+
+        document.getElementById('modal-add-cart').addEventListener('click', () => {
+            const qty = parseInt(document.getElementById('modal-qty').value) || 1;
+            addToCart(productId, qty);
+        });
+    } catch(e) {
+        showToast('Failed to load product details.', 'error');
+        closeModal();
+    }
+}
+
+function closeModal() {
+    document.getElementById('product-modal').style.display = 'none';
+}
+</script>
+{% endblock %}

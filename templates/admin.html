@@ -1,0 +1,417 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – ShopZone{% endblock %}
+
+{% block content %}
+<div class="container page-container">
+    <div class="page-header">
+        <h1 id="dashboard-title">📊 Dashboard</h1>
+        <p class="page-subtitle" id="dashboard-subtitle">Loading...</p>
+    </div>
+
+    <!-- ===== ADMIN DASHBOARD ===== -->
+    <div id="admin-dashboard" style="display:none;">
+        <div class="dashboard-grid">
+            <!-- Low Stock Alerts -->
+            <div class="dashboard-card" id="low-stock-card">
+                <div class="dashboard-card-header">
+                    <h2>⚠️ Low Stock Alerts</h2>
+                    <div class="threshold-control">
+                        <label for="stock-threshold">Threshold:</label>
+                        <input type="number" id="stock-threshold" value="10" min="1" max="100" class="threshold-input">
+                        <button class="btn btn-sm" id="refresh-stock-btn">Refresh</button>
+                    </div>
+                </div>
+                <div class="dashboard-card-body" id="low-stock-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">CALL GetLowStockProducts(threshold)</span>
+                </div>
+            </div>
+
+            <!-- All Seller Revenues -->
+            <div class="dashboard-card" id="seller-revenue-card">
+                <div class="dashboard-card-header">
+                    <h2>💰 All Seller Revenue</h2>
+                </div>
+                <div class="dashboard-card-body" id="seller-revenue-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">SELECT GetSellerRevenue(seller_id)</span>
+                </div>
+            </div>
+
+            <!-- Customer Order Counts -->
+            <div class="dashboard-card full-width" id="customer-orders-card">
+                <div class="dashboard-card-header">
+                    <h2>👥 Customer Order Counts</h2>
+                </div>
+                <div class="dashboard-card-body" id="customer-orders-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">CALL GetCustomerOrderCounts()</span>
+                </div>
+            </div>
+            <!-- Admin: All Orders -->
+            <div class="dashboard-card full-width" id="admin-orders-card">
+                <div class="dashboard-card-header">
+                    <h2>📋 All Orders</h2>
+                </div>
+                <div class="dashboard-card-body" id="admin-orders-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">SELECT * FROM `Order` + GetOrderRevenue()</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== SELLER DASHBOARD ===== -->
+    <div id="seller-dashboard" style="display:none;">
+        <div class="dashboard-grid">
+            <!-- Seller's Revenue Summary -->
+            <div class="dashboard-card">
+                <div class="dashboard-card-header">
+                    <h2>💰 My Revenue</h2>
+                </div>
+                <div class="dashboard-card-body" id="my-revenue-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">SELECT GetSellerRevenue(my_seller_id)</span>
+                </div>
+            </div>
+
+            <!-- Seller's Low Stock -->
+            <div class="dashboard-card">
+                <div class="dashboard-card-header">
+                    <h2>⚠️ My Low Stock Products</h2>
+                </div>
+                <div class="dashboard-card-body" id="my-lowstock-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">Products with stock &lt; 10</span>
+                </div>
+            </div>
+
+            <!-- Seller's Orders to Fulfill -->
+            <div class="dashboard-card full-width">
+                <div class="dashboard-card-header">
+                    <h2>🚚 Orders to Fulfill</h2>
+                </div>
+                <div class="dashboard-card-body" id="seller-orders-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">UPDATE `Order` SET order_status = 'Shipped'</span>
+                </div>
+            </div>
+
+            <!-- Seller's Product Inventory -->
+            <div class="dashboard-card full-width">
+                <div class="dashboard-card-header">
+                    <h2>📦 My Product Inventory</h2>
+                </div>
+                <div class="dashboard-card-body" id="my-products-body">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+                <div class="dashboard-card-footer">
+                    <span class="proc-badge">SELECT * FROM Product WHERE seller_id = my_id</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+    // Detect role
+    try {
+        const res = await fetch('/api/me');
+        const me = await res.json();
+        const role = me.role || 'customer';
+
+        if (role === 'admin') {
+            document.getElementById('dashboard-title').textContent = '🔑 Admin Dashboard';
+            document.getElementById('dashboard-subtitle').textContent = 'Full analytics — stored procedures, functions & triggers';
+            document.getElementById('admin-dashboard').style.display = 'block';
+
+            loadLowStock();
+            loadSellerRevenue();
+            loadCustomerOrderCounts();
+            loadOrders('admin-orders-body');
+
+            document.getElementById('refresh-stock-btn').addEventListener('click', loadLowStock);
+
+        } else if (role === 'seller') {
+            document.getElementById('dashboard-title').textContent = '🏪 Seller Dashboard';
+            document.getElementById('dashboard-subtitle').textContent = `Welcome, ${escapeHtml(me.name)} — your store at a glance`;
+            document.getElementById('seller-dashboard').style.display = 'block';
+
+            loadMyProducts();
+            loadOrders('seller-orders-body');
+        }
+    } catch(e) {
+        document.getElementById('dashboard-subtitle').textContent = 'Failed to load dashboard.';
+    }
+});
+
+// ===================== ADMIN FUNCTIONS =====================
+
+async function loadLowStock() {
+    const body = document.getElementById('low-stock-body');
+    const threshold = document.getElementById('stock-threshold').value || 10;
+    body.innerHTML = '<div class="loading-spinner"><div class="spinner"></div></div>';
+
+    try {
+        const res = await fetch(`/api/admin/low-stock?threshold=${threshold}`);
+        const data = await res.json();
+        if (data.error) { showToast(data.error, 'error'); body.innerHTML = `<p class="error-text">${escapeHtml(data.error)}</p>`; return; }
+
+        if (!data.low_stock_products || data.low_stock_products.length === 0) {
+            body.innerHTML = `
+            <div class="empty-state small">
+                <p>✅ No products below threshold of ${threshold} units.</p>
+            </div>`;
+            return;
+        }
+
+        let html = `<table class="data-table">
+            <thead><tr><th>ID</th><th>Product</th><th>Stock</th><th>Price</th></tr></thead><tbody>`;
+        data.low_stock_products.forEach(p => {
+            const urgency = p.stock_quantity <= 3 ? 'critical' : 'warning';
+            html += `<tr class="stock-${urgency}">
+                <td>${p.product_id}</td>
+                <td>${escapeHtml(p.product_name)}</td>
+                <td><span class="stock-pill ${urgency}">${p.stock_quantity}</span></td>
+                <td>$${p.price.toFixed(2)}</td>
+            </tr>`;
+        });
+        html += '</tbody></table>';
+        body.innerHTML = html;
+    } catch(e) {
+        body.innerHTML = '<p class="error-text">Failed to load data.</p>';
+    }
+}
+
+async function loadSellerRevenue() {
+    const body = document.getElementById('seller-revenue-body');
+    try {
+        const res = await fetch('/api/admin/seller-revenue');
+        const data = await res.json();
+        if (data.error) { showToast(data.error, 'error'); body.innerHTML = `<p class="error-text">${escapeHtml(data.error)}</p>`; return; }
+
+        if (!data.seller_revenues || data.seller_revenues.length === 0) {
+            body.innerHTML = '<div class="empty-state small"><p>No seller data available.</p></div>';
+            return;
+        }
+
+        let html = '<div class="revenue-cards">';
+        data.seller_revenues.forEach(s => {
+            const label = s.email.split('@')[0];
+            html += `
+            <div class="revenue-card">
+                <div class="revenue-seller">${escapeHtml(label)}</div>
+                <div class="revenue-email">${escapeHtml(s.email)}</div>
+                <div class="revenue-amount">$${s.revenue.toFixed(2)}</div>
+                <div class="revenue-label">Total Revenue</div>
+            </div>`;
+        });
+        html += '</div>';
+        body.innerHTML = html;
+    } catch(e) {
+        body.innerHTML = '<p class="error-text">Failed to load data.</p>';
+    }
+}
+
+async function loadCustomerOrderCounts() {
+    const body = document.getElementById('customer-orders-body');
+    try {
+        const res = await fetch('/api/admin/customer-order-counts');
+        const data = await res.json();
+        if (data.error) { showToast(data.error, 'error'); body.innerHTML = `<p class="error-text">${escapeHtml(data.error)}</p>`; return; }
+
+        if (!data.customer_order_counts || data.customer_order_counts.length === 0) {
+            body.innerHTML = '<div class="empty-state small"><p>No customer data available.</p></div>';
+            return;
+        }
+
+        let html = `<table class="data-table">
+            <thead><tr><th>User ID</th><th>Customer Name</th><th>Total Orders</th></tr></thead><tbody>`;
+        data.customer_order_counts.forEach(c => {
+            html += `<tr>
+                <td>${c.user_id}</td>
+                <td>${escapeHtml(c.customer_name)}</td>
+                <td><span class="order-count-pill">${c.total_orders}</span></td>
+            </tr>`;
+        });
+        html += '</tbody></table>';
+        body.innerHTML = html;
+    } catch(e) {
+        body.innerHTML = '<p class="error-text">Failed to load data.</p>';
+    }
+}
+
+// ===================== SELLER FUNCTIONS =====================
+
+async function loadMyProducts() {
+    const revBody = document.getElementById('my-revenue-body');
+    const lowBody = document.getElementById('my-lowstock-body');
+    const prodBody = document.getElementById('my-products-body');
+
+    try {
+        const res = await fetch('/api/admin/my-products');
+        const data = await res.json();
+        if (data.error) {
+            const errMsg = `<p class="error-text">${escapeHtml(data.error)}</p>`;
+            revBody.innerHTML = errMsg;
+            lowBody.innerHTML = errMsg;
+            prodBody.innerHTML = errMsg;
+            return;
+        }
+
+        // Revenue card
+        revBody.innerHTML = `
+        <div class="seller-revenue-hero">
+            <div class="revenue-amount-lg">$${data.revenue.toFixed(2)}</div>
+            <div class="revenue-label">Total Revenue (Completed Orders)</div>
+            <div class="revenue-meta">${data.total_products} products listed</div>
+        </div>`;
+
+        // Low stock card
+        const lowStock = data.products.filter(p => p.stock_quantity < 10);
+        if (lowStock.length === 0) {
+            lowBody.innerHTML = '<div class="empty-state small"><p>✅ All your products have healthy stock levels.</p></div>';
+        } else {
+            let html = `<table class="data-table">
+                <thead><tr><th>Product</th><th>Stock</th><th>Price</th></tr></thead><tbody>`;
+            lowStock.forEach(p => {
+                const urgency = p.stock_quantity <= 3 ? 'critical' : 'warning';
+                html += `<tr>
+                    <td>${escapeHtml(p.name)}</td>
+                    <td><span class="stock-pill ${urgency}">${p.stock_quantity}</span></td>
+                    <td>$${p.price.toFixed(2)}</td>
+                </tr>`;
+            });
+            html += '</tbody></table>';
+            lowBody.innerHTML = html;
+        }
+
+        // Full product inventory
+        if (!data.products || data.products.length === 0) {
+            prodBody.innerHTML = '<div class="empty-state small"><p>You have no products listed.</p></div>';
+        } else {
+            let html = `<table class="data-table">
+                <thead><tr><th>ID</th><th>Product</th><th>Price</th><th>Stock</th><th>Rating</th></tr></thead><tbody>`;
+            data.products.forEach(p => {
+                const stockClass = p.stock_quantity <= 3 ? 'critical' : p.stock_quantity < 10 ? 'warning' : '';
+                html += `<tr>
+                    <td>${p.product_id}</td>
+                    <td>${escapeHtml(p.name)}</td>
+                    <td>$${p.price.toFixed(2)}</td>
+                    <td><span class="stock-pill ${stockClass}">${p.stock_quantity}</span></td>
+                    <td>${renderStars(p.rating)} ${p.rating.toFixed(1)}</td>
+                </tr>`;
+            });
+            html += '</tbody></table>';
+            prodBody.innerHTML = html;
+        }
+
+    } catch(e) {
+        const errMsg = '<p class="error-text">Failed to load seller data.</p>';
+        revBody.innerHTML = errMsg;
+        lowBody.innerHTML = errMsg;
+        prodBody.innerHTML = errMsg;
+    }
+}
+
+// ===================== ORDER MANAGEMENT (shared) =====================
+
+async function loadOrders(containerId) {
+    const body = document.getElementById(containerId);
+    try {
+        const res = await fetch('/api/admin/seller-orders');
+        const data = await res.json();
+        if (data.error) { body.innerHTML = `<p class="error-text">${escapeHtml(data.error)}</p>`; return; }
+
+        if (!data.orders || data.orders.length === 0) {
+            body.innerHTML = '<div class="empty-state small"><p>📭 No orders yet.</p></div>';
+            return;
+        }
+
+        let html = '';
+        data.orders.forEach(order => {
+            const statusClass = order.order_status === 'Delivered' ? 'status-delivered'
+                : order.order_status === 'Shipped' ? 'status-shipped'
+                : order.order_status === 'Completed' ? 'status-completed'
+                : 'status-pending';
+
+            let itemsHtml = '';
+            order.items.forEach(item => {
+                itemsHtml += `<div class="order-item-row">
+                    <span class="order-item-name">${escapeHtml(item.name)}</span>
+                    <span class="order-item-qty">×${item.quantity}</span>
+                    <span class="order-item-price">$${item.subtotal.toFixed(2)}</span>
+                </div>`;
+            });
+
+            // Action buttons based on current status
+            let actionsHtml = '';
+            if (order.order_status === 'Completed') {
+                actionsHtml = `<button class="btn btn-sm btn-ship" onclick="updateOrderStatus(${order.order_id}, 'Shipped', '${containerId}')">📦 Mark Shipped</button>`;
+            } else if (order.order_status === 'Shipped') {
+                actionsHtml = `<button class="btn btn-sm btn-deliver" onclick="updateOrderStatus(${order.order_id}, 'Delivered', '${containerId}')">✅ Mark Delivered</button>`;
+            } else if (order.order_status === 'Delivered') {
+                actionsHtml = `<span class="delivered-check">✅ Complete</span>`;
+            }
+
+            html += `
+            <div class="order-manage-card" id="manage-order-${order.order_id}">
+                <div class="order-manage-header">
+                    <div class="order-manage-info">
+                        <strong>Order #${order.order_id}</strong>
+                        <span class="order-manage-date">${order.order_date}</span>
+                        <span class="order-manage-customer">👤 ${escapeHtml(order.customer_name)}</span>
+                    </div>
+                    <div class="order-manage-right">
+                        <span class="order-status ${statusClass}">${order.order_status}</span>
+                        <span class="order-manage-total">$${order.total.toFixed(2)}</span>
+                    </div>
+                </div>
+                <div class="order-manage-items">${itemsHtml}</div>
+                <div class="order-manage-actions">${actionsHtml}</div>
+            </div>`;
+        });
+
+        body.innerHTML = html;
+    } catch(e) {
+        body.innerHTML = '<p class="error-text">Failed to load orders.</p>';
+    }
+}
+
+async function updateOrderStatus(orderId, newStatus, containerId) {
+    try {
+        const res = await fetch('/api/admin/update-order-status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_id: orderId, status: newStatus })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            showToast(data.message, 'success');
+            loadOrders(containerId); // Refresh the list
+        } else {
+            showToast(data.error, 'error');
+        }
+    } catch(e) {
+        showToast('Failed to update order status.', 'error');
+    }
+}
+</script>
+{% endblock %}

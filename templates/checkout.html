@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}Checkout – ShopZone{% endblock %}
+
+{% block content %}
+<div class="container page-container">
+    <div class="page-header">
+        <h1>Checkout</h1>
+    </div>
+
+    <div class="checkout-layout">
+        <!-- Order Review -->
+        <div class="checkout-main">
+            <div class="checkout-section">
+                <h2>Review Your Order</h2>
+                <div id="checkout-items" class="checkout-items">
+                    <div class="loading-spinner"><div class="spinner"></div></div>
+                </div>
+            </div>
+
+            <div class="checkout-section">
+                <h2>Payment Method</h2>
+                <div class="payment-options" id="payment-options">
+                    <label class="payment-option selected">
+                        <input type="radio" name="payment" value="Credit Card" checked>
+                        <div class="payment-icon">💳</div>
+                        <span>Credit Card</span>
+                    </label>
+                    <label class="payment-option">
+                        <input type="radio" name="payment" value="Debit Card">
+                        <div class="payment-icon">🏦</div>
+                        <span>Debit Card</span>
+                    </label>
+                    <label class="payment-option">
+                        <input type="radio" name="payment" value="UPI">
+                        <div class="payment-icon">📱</div>
+                        <span>UPI</span>
+                    </label>
+                    <label class="payment-option">
+                        <input type="radio" name="payment" value="Cash on Delivery">
+                        <div class="payment-icon">💵</div>
+                        <span>Cash on Delivery</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Summary Sidebar -->
+        <div class="checkout-sidebar">
+            <div class="summary-card">
+                <h3>Order Summary</h3>
+                <div class="summary-row">
+                    <span>Items:</span>
+                    <span id="co-subtotal">$0.00</span>
+                </div>
+                <div class="summary-row">
+                    <span>Shipping:</span>
+                    <span class="free-shipping">FREE</span>
+                </div>
+                <hr>
+                <div class="summary-row summary-total">
+                    <span>Order Total:</span>
+                    <span id="co-total">$0.00</span>
+                </div>
+                <button class="btn btn-primary btn-full btn-place-order" id="place-order-btn">
+                    Place Your Order
+                </button>
+                <p class="checkout-note">By placing your order you agree to ShopZone's terms of service.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Order Success Modal -->
+<div class="modal-overlay" id="success-modal" style="display:none;">
+    <div class="modal success-modal">
+        <div class="success-icon">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#00a86b" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        </div>
+        <h2>Order Placed!</h2>
+        <p id="success-msg">Your order #1 has been placed successfully.</p>
+        <p class="success-total" id="success-total">Total: $0.00</p>
+        <div class="success-actions">
+            <a href="/orders" class="btn btn-primary">View Orders</a>
+            <a href="/" class="btn btn-outline">Continue Shopping</a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+    // Load cart items for review
+    try {
+        const res = await fetch('/api/cart');
+        const data = await res.json();
+        const container = document.getElementById('checkout-items');
+
+        if (!data.items || data.items.length === 0) {
+            container.innerHTML = '<p>Your cart is empty. <a href="/">Go shopping</a></p>';
+            document.getElementById('place-order-btn').disabled = true;
+            return;
+        }
+
+        let html = '';
+        data.items.forEach(item => {
+            html += `
+            <div class="checkout-item">
+                <div class="checkout-item-info">
+                    <strong>${escapeHtml(item.name)}</strong>
+                    <span class="checkout-item-qty">Qty: ${item.quantity}</span>
+                </div>
+                <span class="checkout-item-price">$${item.subtotal.toFixed(2)}</span>
+            </div>`;
+        });
+        container.innerHTML = html;
+        document.getElementById('co-subtotal').textContent = `$${data.total.toFixed(2)}`;
+        document.getElementById('co-total').textContent = `$${data.total.toFixed(2)}`;
+    } catch(e) {
+        showToast('Failed to load order details.', 'error');
+    }
+
+    // Payment option selection styling
+    document.querySelectorAll('.payment-option input').forEach(radio => {
+        radio.addEventListener('change', () => {
+            document.querySelectorAll('.payment-option').forEach(opt => opt.classList.remove('selected'));
+            radio.closest('.payment-option').classList.add('selected');
+        });
+    });
+
+    // Place order
+    document.getElementById('place-order-btn').addEventListener('click', async () => {
+        const btn = document.getElementById('place-order-btn');
+        btn.disabled = true;
+        btn.textContent = 'Processing...';
+
+        const paymentMethod = document.querySelector('input[name="payment"]:checked').value;
+
+        try {
+            const res = await fetch('/api/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ payment_method: paymentMethod })
+            });
+            const data = await res.json();
+
+            if (res.ok) {
+                updateCartBadge(0);
+                document.getElementById('success-msg').textContent =
+                    `Your order #${data.order_id} has been placed successfully!`;
+                document.getElementById('success-total').textContent =
+                    `Total: $${data.total.toFixed(2)}`;
+                document.getElementById('success-modal').style.display = 'flex';
+            } else {
+                showToast(data.error, 'error');
+                btn.disabled = false;
+                btn.textContent = 'Place Your Order';
+            }
+        } catch (err) {
+            showToast('Network error. Please try again.', 'error');
+            btn.disabled = false;
+            btn.textContent = 'Place Your Order';
+        }
+    });
+});
+</script>
+{% endblock %}
